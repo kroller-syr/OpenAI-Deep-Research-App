@@ -1,3 +1,5 @@
+from urllib import response
+
 from openai import OpenAI, RateLimitError
 import os
 from dotenv import load_dotenv
@@ -123,6 +125,7 @@ def save_report_docx(report_text: str, references_text: str, filename: str | Non
     return out_path
 
 
+
 def main():
     load_dotenv()
     client = OpenAI()
@@ -178,7 +181,10 @@ and include inline citations."""
 
     response = poll_response(response_id)
 
-    final_report = getattr(response, "output_text", None) or ""
+    try:
+        final_report = response.output[-1].content[0].text or ""
+    except Exception:
+        final_report = getattr(response, "output_text", None) or ""
 
     print("---Citations---")
     annotations = []
@@ -207,7 +213,10 @@ and include inline citations."""
     print("---Intermediate Steps---")
 
     try:
-        reasoning_steps = next(item for item in response.output if getattr(item, "type", None) == "reasoning")
+        reasoning_steps = next(
+            item for item in response.output
+            if getattr(item, "type", None) == "reasoning"
+        )
         print("\n[Found a Reasoning Step]")
         summaries = getattr(reasoning_steps, "summary", None) or []
         if not summaries:
@@ -217,19 +226,78 @@ and include inline citations."""
                 print(f" - {getattr(summary_part, 'text', str(summary_part))}")
     except StopIteration:
         print("\nNo reasoning steps found in the response.")
+    
+     
+    def extract_action_details(action):
+        if action is None:
+            return "unknown", "(details not available)"
 
-    try:
-        search_step = next(item for item in response.output if getattr(item, "type", None) == "web_search_call")
-        print("\n[Found a Web Search Call]")
-        action = getattr(search_step, "action", None) or {}
-        query = action.get("query") or action.get("q") or "(query not available)"
-        print(f" Query Executed: '{query}'")
-        print(f" Status: {getattr(search_step, 'status', '(status not available)')}")
-    except StopIteration:
+        if hasattr(action, "model_dump"):
+            action = action.model_dump()
+
+        if not isinstance(action, dict):
+            return "unknown", str(action)
+
+        action_type = action.get("type", "unknown")
+
+        if action_type in ("search", "web_search", "search_query"):
+            detail = (
+                action.get("query")
+                or action.get("q")
+                or action.get("search_query")
+                or action.get("text")
+                or "(query not available)"
+            )
+            return action_type, detail
+
+        if action_type == "open_page":
+            return action_type, action.get("url", "(url not available)")
+
+        if action_type == "find_in_page":
+            detail = (
+                action.get("pattern")
+                or action.get("query")
+                or action.get("text")
+                or "(pattern not available)"
+            )
+            return action_type, detail
+
+        return action_type, str(action)
+
+
+    search_steps = [
+        item for item in response.output
+        if getattr(item, "type", None) == "web_search_call"
+    ]
+
+    if not search_steps:
         print("\nNo web search calls found in the response.")
+    else:
+        print(f"\n[Found {len(search_steps)} Web Search Call(s)]")
+
+        for i, search_step in enumerate(search_steps, start=1):
+            action = getattr(search_step, "action", None)
+            action_type, detail = extract_action_details(action)
+
+            print(f"\n Web Search #{i}")
+            print(f" Action Type: {action_type}")
+
+            if action_type == "open_page":
+                print(f" Opened URL: '{detail}'")
+            elif action_type == "find_in_page":
+                print(f" Find Pattern: '{detail}'")
+            else:
+                print(f" Query Executed: '{detail}'")
+
+            print(f" Status: {getattr(search_step, 'status', '(status not available)')}")
+
+
 
     try:
-        code_step = next(item for item in response.output if getattr(item, "type", None) == "code_execution")
+        code_step = next(
+            item for item in response.output
+            if getattr(item, "type", None) == "code_execution"
+        )
         print("\n[Found a Code Execution Step]")
         code_input = getattr(code_step, "input", None) or ""
         code_output = getattr(code_step, "output", None) or ""
@@ -239,7 +307,6 @@ and include inline citations."""
         print(code_output)
     except StopIteration:
         print("\nNo code execution steps found in the response.")
-
 
 if __name__ == "__main__":
     main()
