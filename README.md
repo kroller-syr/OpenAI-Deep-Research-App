@@ -51,3 +51,5 @@ OPENAI_API_KEY=sk-...
 python Deep_Research_API_APA.py
 
 #NOTE: MUST be verified via OpenAI to generate reasoning summaries, if not verified will throw errors and app will not run
+
+##!!!!NOTE!!!!---To perfrom subsequent runs using the .py file ENSURE that the generated "responses_id.txt" file is deleted ##otherwise errors will occur in search and docx file will not be generated or exported correctly!!!
